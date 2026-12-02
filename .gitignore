@@ -1,0 +1,5 @@
+words.json
+words_ph.json
+raw/
+.DS_Store
+__pycache__/
