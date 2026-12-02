@@ -4,7 +4,7 @@
 用法：
     python3 build.py
 产物：
-    word-ladder.html（与仓库根目录同名文件，可直接替换）
+    index.html（单文件页面，Cloudflare Pages / 任意静态托管根路径直接可访问）
 """
 import json
 import re
@@ -46,8 +46,8 @@ def main() -> None:
         raise SystemExit("模板里找不到 __DATA__ 占位符")
 
     out = template.replace("__DATA__", payload)
-    (ROOT / "word-ladder.html").write_text(out, encoding="utf-8")
-    print(f"built word-ladder.html: {len(rows)} words, {len(out)/1024:.0f} KB")
+    (ROOT / "index.html").write_text(out, encoding="utf-8")
+    print(f"built index.html: {len(rows)} words, {len(out)/1024:.0f} KB")
 
 
 if __name__ == "__main__":
