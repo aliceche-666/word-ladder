@@ -446,6 +446,7 @@ select.sel{
 .drate{margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--dim2);font-family:var(--sans)}
 .drate button{font-family:var(--mono);font-size:11px;padding:3px 7px;border-radius:7px;border:1px solid rgba(31,41,55,.12);background:#fff;color:var(--ink2);transition:.16s}
 .drate button[data-on="1"]{border-color:rgba(18,184,134,.45);background:rgba(18,184,134,.10);color:#0B7A5C}
+.dsrcsel{font-family:var(--sans);font-size:11px;padding:3px 6px;border-radius:7px;border:1px solid rgba(31,41,55,.12);background:#fff;color:var(--ink2);margin-left:2px}
 .dcard .dspk{border:1px solid rgba(18,184,134,.35);background:rgba(18,184,134,.08);color:#0B7A5C;border-radius:8px;padding:3px 8px;font-size:11px}
 .dcard .dmean{font-size:19px;color:var(--ink);margin-top:18px}
 .dcard .dmean i{font-style:normal;font-family:var(--mono);font-size:12px;color:var(--dim);margin-right:6px}
@@ -1260,7 +1261,7 @@ function renderDaily(){
   dlyInit();
   if(!dly.active && !dly.fin){ box.innerHTML=dlySetupHTML(); bindDlySetup(box); return; }
   if(dly.fin){ box.innerHTML=dlyDoneHTML(); bindDlyDone(box); return; }
-  box.innerHTML=dlyCardHTML(); bindDlyCard(box);
+  box.innerHTML=dlyCardHTML(); bindDlyCard(box); initVoiceUI();
 }
 
 function dlySetupHTML(){
@@ -1345,6 +1346,11 @@ function dlyCardHTML(){
         ${w[2]? `<span>/${esc(w[2])}/</span><button class="dspk" data-say="${esc(w[0])}" data-ac="us">美式</button>`:''}
         <span class="drate">倍速
           ${[0.5,0.85,1].map(r=>`<button data-spd="${r}" data-on="${(+store.rate||1)===r?'1':'0'}">${r}×</button>`).join('')}
+          <select class="sel dsrcsel" data-src aria-label="发音源">
+            <option value="bundle">内置标准音</option>
+            <option value="real">在线真人</option>
+            <option value="tts">系统语音</option>
+          </select>
         </span>
       </div>
       <div class="dmean">${w[3]?`<i>${esc(w[3])}.</i>`:''}${esc(w[4]||w[5]||'')}</div>
@@ -1915,7 +1921,7 @@ function initVoiceUI(){
       sel.onchange=()=>{
         store.rate=+sel.value; save();
         document.querySelectorAll('select[data-rate]').forEach(x=>x.value=sel.value);
-        const w = (curWord>=0)? WORDS[curWord] : null;
+        const w = (typeof dly!=='undefined' && dly.active && !dly.fin && dly.queue)? WORDS[dly.queue[dly.pos]] : ((curWord>=0)? WORDS[curWord] : null);
         if(w) speak(w[0],'uk');
         toast('朗读语速已设为 '+sel.options[sel.selectedIndex].text);
       };
@@ -1928,7 +1934,7 @@ function initVoiceUI(){
       sel.onchange=()=>{
         store.gender=sel.value; save();
         document.querySelectorAll('select[data-gender]').forEach(x=>x.value=sel.value);
-        const w = (curWord>=0)? WORDS[curWord] : null;
+        const w = (typeof dly!=='undefined' && dly.active && !dly.fin && dly.queue)? WORDS[dly.queue[dly.pos]] : ((curWord>=0)? WORDS[curWord] : null);
         if(w) speak(w[0],'uk');
         toast(sel.value==='female'? '已切换为女声播音' : '已切换为男声');
       };
@@ -1942,7 +1948,7 @@ function initVoiceUI(){
         store.src=sel.value; save();
         document.querySelectorAll('select[data-src]').forEach(x=>x.value=sel.value);
         syncGenderEnabled();
-        const w = (curWord>=0)? WORDS[curWord] : null;
+        const w = (typeof dly!=='undefined' && dly.active && !dly.fin && dly.queue)? WORDS[dly.queue[dly.pos]] : ((curWord>=0)? WORDS[curWord] : null);
         if(w) speak(w[0],'uk');
         toast(sel.value==='bundle'? '已切换为内置标准音（离线可用）' : (sel.value==='real'? '已切换为在线真人录音（需联网）' : '已切换为系统语音（可用男女声）'));
       };
