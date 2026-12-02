@@ -647,7 +647,7 @@ body.daily .stages{display:none}
             <button class="b2" data-rate="1">模糊<span>2</span></button>
             <button class="b3" data-rate="2">认识<span>3</span></button>
           </div>
-          <div class="sfoot">间隔复习：答「认识」间隔逐步拉长，答「不认识」明天再见。<br>语速 <select class="sel" data-rate></select> 音色 <select class="sel" data-gender><option value="female">女声</option><option value="male">男声</option></select> 发音源 <select class="sel" data-src><option value="real">真人录音</option><option value="tts">系统语音</option></select></div>
+          <div class="sfoot">间隔复习：答「认识」间隔逐步拉长，答「不认识」明天再见。<br>语速 <select class="sel" data-rate></select> 音色 <select class="sel" data-gender><option value="female">女声</option><option value="male">男声</option></select> 发音源 <select class="sel" data-src><option value="bundle">内置标准音</option><option value="real">在线真人</option><option value="tts">系统语音</option></select></div>
         </div>
         <div class="sdone" id="stDone" style="display:none">
           <h3>这一轮走完了</h3>
@@ -736,7 +736,7 @@ body.daily .stages{display:none}
   <div class="voicebar">
     <span>语速</span><select class="sel" data-rate></select>
     <span>音色</span><select class="sel" data-gender><option value="female">女声</option><option value="male">男声</option></select>
-    <span>发音源</span><select class="sel" data-src><option value="real">真人录音</option><option value="tts">系统语音</option></select>
+    <span>发音源</span><select class="sel" data-src><option value="bundle">内置标准音</option><option value="real">在线真人</option><option value="tts">系统语音</option></select>
     <span class="sp"></span>
   </div>
   <div class="dsec"><h5>释义</h5><div class="dcn" id="dCn">—</div><div class="den" id="dEn"></div></div>
@@ -814,6 +814,9 @@ const RAW = {"books":[{"stage":"小学","grade":"三年级","book":"三年级上
 const BOOKS = RAW.books;   // {stage,grade,book}
 const WORDS = RAW.words;   // [w,uk,us,pos,cn,en,ex,exc,ph,b,r]
 const N = WORDS.length;
+/* 词形 → 下标，用于定位内置音频文件 audio/{us|uk}/{i}.mp3 */
+const WORD_IDX = new Map();
+WORDS.forEach((w,i)=>{ const k=String(w[0]).trim(); if(!WORD_IDX.has(k)) WORD_IDX.set(k,i); });
 
 /* ===== 状态 ===== */
 const STORE_KEY = 'wordladder.v1';
@@ -1024,29 +1027,33 @@ function mkUtter(text, accent, rate, gender){
   u.pitch = gender==='male'? 0.95 : 1.07;
   return u;
 }
-/* ===== 真人录音（有道词典真人发音，英音/美音）===== */
+/* ===== 发音播放：内置标准音 → 在线真人录音 → 系统语音 ===== */
 let curAudio=null;
 const audioCache=new Map();
+function wordIndex(text){
+  const k=String(text).trim();
+  if(k.indexOf(' ')>0) return -1;
+  return WORD_IDX.has(k)? WORD_IDX.get(k) : -1;
+}
 function audioUrl(text,accent){
   return 'https://dict.youdao.com/dictvoice?audio='+encodeURIComponent(text)+'&type='+(accent==='us'?2:1);
 }
-function stopAudio(){ if(curAudio){ try{ curAudio.pause(); }catch(e){} curAudio=null; } }
-function wordLike(text){
-  const t=String(text).trim();
-  if(t.length>24) return false;
-  return t.split(/\s+/).filter(Boolean).length<=4;
+function bundledUrl(text,accent){
+  const i = wordIndex(text);
+  if(i<0) return null;
+  return 'audio/'+(accent==='us'?'us':'uk')+'/'+i+'.mp3';
 }
-/* 返回 true 表示已交给真人录音播放，false 表示需要走系统语音 */
-function speakReal(text, accent, rate, fallback){
-  const r = speechRate(rate==null? store.rate : rate);
-  /* 慢速时真人录音降速有限，避免过度失真 */
-  const pb = r<=0.5? 0.62 : (r<0.9? 0.82 : 1);
+function stopAudio(){ if(curAudio){ try{ curAudio.pause(); }catch(e){} curAudio=null; } }
+function playFile(url, rate, fallback){
   stopAudio();
-  let a = audioCache.get(accent+'|'+text);
+  const r = speechRate(rate==null? store.rate : rate);
+  /* 慢速播放真人/标准音频时适当收窄降速，避免过度失真 */
+  const pb = r<=0.5? 0.62 : (r<0.9? 0.82 : 1);
+  let a = audioCache.get(url);
   if(!a){
-    a = new Audio(audioUrl(text,accent));
+    a = new Audio(url);
     a.preload='auto';
-    audioCache.set(accent+'|'+text,a);
+    audioCache.set(url,a);
   }
   let settled=false;
   const fail=()=>{ if(settled) return; settled=true; stopAudio(); fallback(); };
@@ -1058,21 +1065,21 @@ function speakReal(text, accent, rate, fallback){
   const pr=a.play();
   if(pr && pr.catch) pr.catch(fail);
   setTimeout(()=>{ if(!settled && a.paused) fail(); }, 2200);
-  return true;
 }
 
 function speak(text, accent, rate){
   if(!text) return;
-  try{
-    const gender = store.gender==='male'? 'male' : 'female';
-    const r = speechRate(rate==null? store.rate : rate);
-    const words = String(text).trim().split(/\s+/).filter(Boolean);
-    if((store.src||'real')==='real' && wordLike(text)){
-      speakReal(text, accent, rate, ()=>speakTTS(text, accent, rate));
-      return;
-    }
-    speakTTS(text, accent, rate);
-  }catch(e){}
+  const src = store.src||'bundle';
+  const toTTS = ()=>speakTTS(text, accent, rate);
+  const toYd  = ()=>playFile(audioUrl(text,accent), rate, toTTS);
+  if(src==='bundle'){
+    const u = bundledUrl(text, accent);
+    /* 短语/整句没有内置音频，直接走在线真人录音 */
+    if(u) playFile(u, rate, toYd); else toYd();
+    return;
+  }
+  if(src==='real'){ toYd(); return; }
+  toTTS();
 }
 function speakTTS(text, accent, rate){
   if(!window.speechSynthesis){ toast('当前浏览器不支持系统语音，可切换「真人录音」发音源'); return; }
@@ -1937,18 +1944,18 @@ function initVoiceUI(){
         syncGenderEnabled();
         const w = (curWord>=0)? WORDS[curWord] : null;
         if(w) speak(w[0],'uk');
-        toast(sel.value==='real'? '已切换为真人录音（英音/美音可切换）' : '已切换为系统语音（可用男女声）');
+        toast(sel.value==='bundle'? '已切换为内置标准音（离线可用）' : (sel.value==='real'? '已切换为在线真人录音（需联网）' : '已切换为系统语音（可用男女声）'));
       };
     }
-    sel.value=store.src||'real';
+    sel.value=store.src||'bundle';
   });
   syncGenderEnabled();
 }
 function syncGenderEnabled(){
-  const tts=(store.src||'real')==='tts';
+  const tts=(store.src||'bundle')==='tts';
   document.querySelectorAll('select[data-gender]').forEach(sel=>{
     sel.disabled=!tts;
-    sel.title=tts? '' : '真人录音不分男女声，切到「系统语音」即可选择';
+    sel.title=tts? '' : '内置/在线录音不分男女声，切到「系统语音」即可选择';
   });
 }
 
