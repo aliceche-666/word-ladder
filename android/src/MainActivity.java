@@ -27,11 +27,14 @@ import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
     private WebView web;
@@ -42,6 +45,8 @@ public class MainActivity extends Activity {
     private static final String PRIVACY_URL = "https://word-ladder-8mf.pages.dev/privacy.html";
     private static final String CONTACT_MAIL = "304507849@qq.com";
     private static final int BRAND = 0xFF12B886;
+    /** 页面使用 ES6 与较新 CSS，WebView 内核低于该版本会显示不全，需先给出明确提示 */
+    private static final int MIN_CHROME_MAJOR = 70;
 
     private int dp(float v) {
         return (int) (getResources().getDisplayMetrics().density * v + 0.5f);
@@ -201,13 +206,102 @@ public class MainActivity extends Activity {
         d.show();
     }
 
+    /** 读取系统 WebView 的 Chrome 主版本号，失败返回 -1 */
+    private int chromeMajor() {
+        try {
+            String ua = WebSettings.getDefaultUserAgent(this);
+            Matcher m = Pattern.compile("Chrome/(\\d+)").matcher(ua == null ? "" : ua);
+            if (m.find()) return Integer.parseInt(m.group(1));
+        } catch (Throwable e) {
+        }
+        return -1;
+    }
+
+    /** 内核过旧时的明确提示，替代此前的静默残页 */
+    private void showCompatNotice(int major) {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(0xFFFAF6EE);
+        root.setPadding(dp(24), dp(36), dp(24), dp(24));
+
+        TextView title = new TextView(this);
+        title.setText("当前设备需要更新系统组件");
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        title.setTextColor(0xFF16281F);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        root.addView(title);
+
+        TextView body = new TextView(this);
+        body.setText("词阶 的界面需要较新的系统网页组件。检测到本机网页组件版本较旧（Chrome/" + major
+                + "，需要 " + MIN_CHROME_MAJOR + " 及以上），继续进入可能出现内容显示不全、按钮点不动。\n\n"
+                + "建议任选其一：\n"
+                + "1. 在应用市场更新「Android System WebView」（部分机型叫「网页浏览服务」）；\n"
+                + "2. 在应用市场更新 Chrome 浏览器；\n"
+                + "3. 升级手机系统后重试。\n\n"
+                + "更新完成后重新打开 词阶 即可正常使用，此前学习记录不会丢失。");
+        body.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        body.setTextColor(0xFF4A5A52);
+        body.setLineSpacing(dp(4), 1f);
+        body.setPadding(0, dp(14), 0, dp(20));
+        root.addView(body);
+
+        LinearLayout btns = new LinearLayout(this);
+        btns.setOrientation(LinearLayout.VERTICAL);
+
+        Button cont = new Button(this);
+        cont.setText("仍然进入（可能显示异常）");
+        cont.setTextColor(0xFF6B7A72);
+        cont.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        cont.setBackground(bg(0xFFF0F1EE, 14));
+        cont.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                sp.edit().putBoolean("compat_continue", true).apply();
+                startApp();
+            }
+        });
+        btns.addView(cont, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(46)));
+
+        Button exit = new Button(this);
+        exit.setText("退出");
+        exit.setTextColor(Color.WHITE);
+        exit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        exit.setBackground(bg(BRAND, 14));
+        exit.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                finish();
+            }
+        });
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
+        lp2.topMargin = dp(10);
+        btns.addView(exit, lp2);
+
+        root.addView(btns);
+        sv.addView(root);
+        setContentView(sv);
+    }
+
+    private GradientDrawable bg(int color, int radiusDp) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radiusDp));
+        return g;
+    }
+
     private void startApp() {
+        int major = chromeMajor();
+        if (major > 0 && major < MIN_CHROME_MAJOR && !sp.getBoolean("compat_continue", false)) {
+            showCompatNotice(major);
+            return;
+        }
         web = new WebView(this);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(true);
-        s.setAllowFileAccessFromFileURLs(true);
+        s.setAllowFileAccessFromFileURLs(false);
         s.setAllowContentAccess(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
@@ -304,11 +398,20 @@ public class MainActivity extends Activity {
 
     private void nativeAudioFail(int seq) {
         releaseMp();
-        if (web != null) {
-            try {
-                web.evaluateJavascript("window.__wlAudioFail&&window.__wlAudioFail(" + seq + ")", null);
-            } catch (Throwable e) {
-            }
+        final String js = "window.__wlAudioFail&&window.__wlAudioFail(" + seq + ")";
+        /* MediaPlayer 的回调来自它自己的消息线程，WebView 方法必须在主线程调用 */
+        try {
+            runOnUiThread(new Runnable() {
+                public void run() {
+                    if (web != null) {
+                        try {
+                            web.evaluateJavascript(js, null);
+                        } catch (Throwable e) {
+                        }
+                    }
+                }
+            });
+        } catch (Throwable e) {
         }
     }
 
@@ -352,6 +455,44 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 退到后台时停止发声并暂停页面，避免后台继续朗读与空转耗电 */
+    private void stopSpeech() {
+        releaseMp();
+        try {
+            if (tts != null) tts.stop();
+        } catch (Throwable e) {
+        }
+        if (web != null) {
+            try {
+                web.evaluateJavascript("window.__wlStopAll&&window.__wlStopAll()", null);
+            } catch (Throwable e) {
+            }
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        stopSpeech();
+        if (web != null) {
+            try {
+                web.onPause();
+            } catch (Throwable e) {
+            }
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (web != null) {
+            try {
+                web.onResume();
+            } catch (Throwable e) {
+            }
+        }
+    }
+
     @Override
     protected void onDestroy() {
         releaseMp();
@@ -361,6 +502,16 @@ public class MainActivity extends Activity {
                 tts.shutdown();
             }
         } catch (Throwable e) {
+        }
+        if (web != null) {
+            try {
+                web.stopLoading();
+                web.loadUrl("about:blank");
+                web.removeAllViews();
+                web.destroy();
+            } catch (Throwable e) {
+            }
+            web = null;
         }
         super.onDestroy();
     }

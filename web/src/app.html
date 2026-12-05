@@ -1069,31 +1069,25 @@ function bundledUrl(text,accent){
   return AUDIO_CDN+'audio/'+(accent==='us'?'us':'uk')+'/'+i+'.mp3';
 }
 function stopAudio(){ if(curAudio){ try{ curAudio.pause(); }catch(e){} curAudio=null; } try{ if(window.NativeTTS && window.NativeTTS.stop) window.NativeTTS.stop(); }catch(e){} try{ if(window.NativeAudio && window.NativeAudio.stop) window.NativeAudio.stop(); }catch(e){} }
+/* 供原生侧在 onPause 时调用，停止一切发声 */
+window.__wlStopAll = function(){ try{ stopAudio(); }catch(e){} };
 /* 仅安卓 App 内使用：倍速档位拉开，听感差异明显 */
 const APK_PB={ '0.5':0.55, '0.85':0.75, '1':1 };
 const APK_TTS={ '0.5':0.6, '0.85':0.85, '1':1 };
 let nativeSeq=0;
-function nativeAudio(url, speed, fallback){
+function nativeAudio(url, speed, onNativeFail){
   const seq=++nativeSeq;
-  window.__wlAudioFail=function(s){ if(s===seq) fallback(); };
+  window.__wlAudioFail=function(s){ if(s===seq) onNativeFail(); };
   try{
     const ok = /^https?:/i.test(url)
       ? window.NativeAudio.playUrl(url, speed, seq)
       : window.NativeAudio.playAsset(url, speed, seq);
     if(ok) return true;
   }catch(e){}
-  fallback();
-  return true;
+  return false;
 }
-function playFile(url, rate, fallback){
-  stopAudio();
-  const key = String(rate==null? store.rate : rate);
-  const r = speechRate(rate==null? store.rate : rate);
-  /* 慢速播放真人/标准音频时适当收窄降速，避免过度失真 */
-  const pb = r<=0.5? 0.62 : (r<0.9? 0.82 : 1);
-  if(window.NativeAudio && window.NativeAudio.playAsset){
-    if(nativeAudio(url, APK_PB[key]||pb, fallback)) return;
-  }
+/* 用 WebView 自带的 <audio> 播放，原生 MediaPlayer 拉流失败时兜底 */
+function playHtmlAudio(url, pb, fallback){
   let a = audioCache.get(url);
   if(!a){
     a = new Audio(url);
@@ -1110,6 +1104,21 @@ function playFile(url, rate, fallback){
   const pr=a.play();
   if(pr && pr.catch) pr.catch(fail);
   setTimeout(()=>{ if(!settled && a.paused) fail(); }, 2200);
+}
+function playFile(url, rate, fallback){
+  stopAudio();
+  const key = String(rate==null? store.rate : rate);
+  const r = speechRate(rate==null? store.rate : rate);
+  /* 慢速播放真人/标准音频时适当收窄降速，避免过度失真 */
+  const pb = r<=0.5? 0.62 : (r<0.9? 0.82 : 1);
+  if(window.NativeAudio && window.NativeAudio.playAsset){
+    let moved=false;
+    const toHtml=()=>{ if(moved) return; moved=true; playHtmlAudio(url, pb, fallback); };
+    if(nativeAudio(url, APK_PB[key]||pb, toHtml)) return;
+    toHtml();
+    return;
+  }
+  playHtmlAudio(url, pb, fallback);
 }
 
 function speak(text, accent, rate){
