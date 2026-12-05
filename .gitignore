@@ -3,3 +3,7 @@ words_ph.json
 raw/
 .DS_Store
 __pycache__/
+android/assets/
+android/out/
+*.jks
+*.keystore
