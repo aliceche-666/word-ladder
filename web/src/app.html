@@ -1117,10 +1117,15 @@ function speak(text, accent, rate){
   const src = store.src||'bundle';
   const toTTS = ()=>speakTTS(text, accent, rate);
   const toYd  = ()=>playFile(audioUrl(text,accent), rate, toTTS);
+  const bare = String(text).trim();
+  const nWords = bare.split(/\s+/).filter(Boolean).length;
+  /* 整句/长短语：在线录音接口对长文本会返回错误，直接交给系统语音，点了必有声 */
+  const isSentence = nWords>=3 || bare.length>24;
   if(src==='bundle'){
     const u = bundledUrl(text, accent);
-    /* 短语/整句没有内置音频，直接走在线真人录音 */
-    if(u) playFile(u, rate, toYd); else toYd();
+    if(u){ playFile(u, rate, toYd); return; }
+    if(isSentence){ toTTS(); return; }
+    toYd();
     return;
   }
   if(src==='real'){ toYd(); return; }
@@ -1397,8 +1402,8 @@ function dlyCardHTML(){
     <div class="dmain">
       <h2 class="dw">${esc(w[0])}</h2>
       <div class="dph">
-        ${w[1]? `<span>/${esc(w[1])}/</span><button class="dspk" data-say="${esc(w[0])}" data-ac="uk">英式</button>`:''}
-        ${w[2]? `<span>/${esc(w[2])}/</span><button class="dspk" data-say="${esc(w[0])}" data-ac="us">美式</button>`:''}
+        ${w[1]? `<span>/${esc(w[1])}/</span>`:''}<button class="dspk" data-say="${esc(w[0])}" data-ac="uk">英式</button>
+        ${w[2]? `<span>/${esc(w[2])}/</span>`:''}<button class="dspk" data-say="${esc(w[0])}" data-ac="us">美式</button>
         <span class="drate">倍速
           ${[0.5,0.85,1].map(r=>`<button data-spd="${r}" data-on="${(+store.rate||1)===r?'1':'0'}">${r}×</button>`).join('')}
           <select class="sel dsrcsel" data-src aria-label="发音源">
@@ -1597,14 +1602,14 @@ function renderStudy(){
   flipped=false;
   const fl=$('#flash'); fl.classList.remove('show');
   const phTxt=(w[1]? '/'+w[1]+'/' : '') + (w[2]? '  ·  /'+w[2]+'/' : '');
-  const phHtml=(w[1]? `<span>/${esc(w[1])}/</span><button class="fspk" data-say="${esc(w[0])}" data-ac="uk">英式</button>`:'')
-             + (w[2]? `<span>/${esc(w[2])}/</span><button class="fspk" data-say="${esc(w[0])}" data-ac="us">美式</button>`:'');
+  const phHtml=(w[1]? `<span>/${esc(w[1])}/</span>`:'')+`<button class="fspk" data-say="${esc(w[0])}" data-ac="uk">英式</button>`
+             + (w[2]? `<span>/${esc(w[2])}/</span>`:'')+`<button class="fspk" data-say="${esc(w[0])}" data-ac="us">美式</button>`;
   $('#fWord').textContent=w[0];
   $('#fPh').innerHTML=phHtml; $('#fPh').style.display=phHtml? '':'none';
   if($('#fWord2')){
     $('#fWord2').textContent=w[0];
-    $('#fPh2').innerHTML=(w[1]? `<span class="fbph-t">/${esc(w[1])}/</span><button class="fspk" data-say="${esc(w[0])}" data-ac="uk">英式</button>`:'')
-                      + (w[2]? `<span class="fbph-t">/${esc(w[2])}/</span><button class="fspk" data-say="${esc(w[0])}" data-ac="us">美式</button>`:'');
+    $('#fPh2').innerHTML=(w[1]? `<span class="fbph-t">/${esc(w[1])}/</span>`:'')+`<button class="fspk" data-say="${esc(w[0])}" data-ac="uk">英式</button>`
+                      + (w[2]? `<span class="fbph-t">/${esc(w[2])}/</span>`:'')+`<button class="fspk" data-say="${esc(w[0])}" data-ac="us">美式</button>`;
   }
   $('#flash').querySelectorAll('.fspk').forEach(b=> b.onclick=e=>{ e.stopPropagation(); speak(b.dataset.say, b.dataset.ac, +(store.rate||1)); });
   $('#fCn').textContent=(w[3]?w[3]+'. ':'')+(w[4]||w[5]||'');
