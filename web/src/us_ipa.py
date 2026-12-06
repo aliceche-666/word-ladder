@@ -2,9 +2,9 @@
 import re, cmudict
 D = cmudict.dict()
 
-VOW = {'AA':'ɑ','AE':'æ','AH':'ʌ','AO':'ɔ','AW':'aʊ','AY':'aɪ','EH':'ɛ','ER':'ɝ','EY':'eɪ',
+VOW = {'AA':'ɑː','AE':'æ','AH':'ʌ','AO':'ɔː','AW':'aʊ','AY':'aɪ','EH':'e','ER':'ɜːr','EY':'eɪ',
        'IH':'ɪ','IY':'iː','OW':'oʊ','OY':'ɔɪ','UH':'ʊ','UW':'uː'}
-CON = {'B':'b','CH':'tʃ','D':'d','DH':'ð','F':'f','G':'ɡ','HH':'h','JH':'dʒ','K':'k','L':'l',
+CON = {'B':'b','CH':'tʃ','D':'d','DH':'ð','F':'f','G':'g','HH':'h','JH':'dʒ','K':'k','L':'l',
        'M':'m','N':'n','NG':'ŋ','P':'p','R':'r','S':'s','SH':'ʃ','T':'t','TH':'θ','V':'v',
        'W':'w','Y':'j','Z':'z','ZH':'ʒ'}
 # 合法音节首辅音连缀（ARPAbet）
@@ -25,7 +25,7 @@ def _ipa(phones, primary=True):
             if base == 'AH' and st in (None, '0'):
                 sym = 'ə'
             if base == 'ER' and st in (None, '0'):
-                sym = 'ɚ'
+                sym = 'ər'
             if base == 'IY' and st == '0':
                 sym = 'i'
             if base == 'UW' and st == '0':
