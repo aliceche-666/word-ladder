@@ -850,13 +850,13 @@ const STORE_KEY = 'wordladder.v1';
 let store = load();
 function load(){
   try{ const o = JSON.parse(localStorage.getItem(STORE_KEY)||'{}');
-    return { p:o.p||{}, star:o.star||{}, last:o.last||null,
+    return { p:o.p||{}, star:o.star||{}, auto:o.auto||{}, last:o.last||null,
              rate:(function(r){ const v=+r||1; return Math.abs(v-0.5)<.12?0.5 : Math.abs(v-0.85)<.12?0.85 : 1; })(o.rate), gender:o.gender==='male'?'male':'female',
              xp:+o.xp||0, streak:+o.streak||0, lastDay:o.lastDay||'', days:o.days||{},
              quizPerfect:o.quizPerfect||0, spellPerfect:o.spellPerfect||0, bookDone:o.bookDone||0,
              seenLv:+o.seenLv||1, dGoal:+o.dGoal||10, dDate:o.dDate||'', dDone:+o.dDone||0,
              dGrade:o.dGrade||'', dBook:typeof o.dBook==='number'?o.dBook:-1 };
-  }catch(e){ return {p:{},star:{},last:null,gender:'female',
+  }catch(e){ return {p:{},star:{},auto:{},last:null,gender:'female',
              rate:1,xp:0,streak:0,lastDay:'',days:{},quizPerfect:0,spellPerfect:0,bookDone:0,seenLv:1,
              dGoal:10,dDate:'',dDone:0,dGrade:'',dBook:-1}; }
 }
@@ -1561,7 +1561,7 @@ $('#dClose').onclick=closeDetail; $('#dmask').onclick=closeDetail;
 $('#dUk').onclick=()=>{ const w=WORDS[curWord]; store.acc='uk'; speak(w[0],'uk'); };
 $('#dExSpeak').onclick=(e)=>{ e.stopPropagation(); const w=WORDS[curWord]; if(w[6]) speak(w[6],'uk'); };
 $('#dUs').onclick=()=>{ const w=WORDS[curWord]; store.acc='us'; speak(w[0],'us'); };
-$('#dStar').onclick=()=>{ const i=curWord; if(store.star[i]) delete store.star[i]; else store.star[i]=1; save(); openDetail(i); updateCardState(i); refreshHeader(); renderRail(); };
+$('#dStar').onclick=()=>{ const i=curWord; if(store.star[i]) delete store.star[i]; else store.star[i]=1; if(store.auto) delete store.auto[i]; save(); openDetail(i); updateCardState(i); refreshHeader(); renderRail(); };
 $$('.rate button').forEach(b=> b.onclick=()=>{ mark(curWord, +b.dataset.mark); award(4); checkin(); openDetail(curWord); updateCardState(curWord); refreshHeader(); renderRail(); });
 $('#dNext').onclick=()=>{ const ls=scopeList(); const k=ls.indexOf(curWord); const nxt=ls[(k+1+ls.length)%ls.length]; openDetail(nxt); };
 $('#wordGrid').addEventListener('click', e=>{
@@ -1592,7 +1592,15 @@ function mark(i, rating){
   s.iv = Math.min(70, Math.max(0.25, s.iv));
   s.due = now + s.iv*DAY;
   s.at = now;
-  store.p[i]=s; save();
+  store.p[i]=s;
+  // 生词本联动：答「不认识」自动收录；自动收录的词掌握到 lv>=5 后自动移出（手动收藏的不动）
+  if(!store.auto) store.auto={};
+  if(rating===0){
+    store.star[i]=1; store.auto[i]=1;
+  } else if(rating===2 && store.auto[i] && s.lv>=5){
+    delete store.star[i]; delete store.auto[i];
+  }
+  save();
 }
 
 /* ===== 闪卡 ===== */
@@ -1710,7 +1718,7 @@ function renderQuiz(){
     mark(i, right? 2:0);
     award(right? 12 : 4); checkin();
     if(right) qz.score++;
-    else { if(!qz.wrong.includes(i)) qz.wrong.push(i); store.star[i]=1; save(); renderRail(); }
+    else { if(!qz.wrong.includes(i)) qz.wrong.push(i); store.star[i]=1; store.auto=store.auto||{}; store.auto[i]=1; save(); renderRail(); }
     $('#qTip').textContent = right? '答对了' : '正确答案已标出';
     setTimeout(()=>{ qz.idx++; qz.answered=false; renderQuiz(); refreshHeader(); }, right? 700:1400);
   });
@@ -1778,7 +1786,7 @@ function renderSpell(){
     else {
       inp.classList.add('bad'); $('#spMsg').className='smsg bad';
       $('#spMsg').innerHTML=`再想想 · 正确答案是 <b style="color:var(--ink)">${esc(w[0])}</b>`;
-      mark(i,0); award(4); checkin(); if(!sp.wrong.includes(i)) sp.wrong.push(i); store.star[i]=1; save(); renderRail();
+      mark(i,0); award(4); checkin(); if(!sp.wrong.includes(i)) sp.wrong.push(i); store.star[i]=1; store.auto=store.auto||{}; store.auto[i]=1; save(); renderRail();
       sp.revealed=true;
       $('#spCheck').style.display='none'; $('#spReveal').style.display='none'; $('#spNext').style.display='';
     }
@@ -1981,7 +1989,7 @@ $('#impFile').onchange=e=>{
 };
 $('#resetBtn').onclick=()=>{
   if(!confirm('确定清空本机的学习进度和生词本？此操作不可恢复。')) return;
-  store={p:{},star:{},last:null}; localStorage.removeItem('wordladder.v1');
+  store={p:{},star:{},auto:{},last:null}; localStorage.removeItem('wordladder.v1');
   refreshHeader(); renderRail(); renderList(true); toast('已清空');
 };
 
